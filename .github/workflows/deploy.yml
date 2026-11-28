@@ -1,0 +1,42 @@
+name: Deploy TrackSat
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 */6 * * *"   # every 6 hours
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: pages
+        uses: actions/configure-pages@v6
+      - name: Get fresh orbit data
+        # On a push, publish with the saved data if the download fails.
+        # On a schedule, fail instead, so the last good site stays online.
+        continue-on-error: ${{ github.event_name == 'push' }}
+        run: python3 scripts/update_data.py
+      - name: Assemble the site
+        env:
+          SITE_URL: ${{ steps.pages.outputs.base_url }}
+        run: |
+          mkdir _site
+          cp -r index.html og.png data _site/
+          # LinkedIn needs a full https address for the preview image
+          sed -i "s#__SITE_URL__#${SITE_URL/#http:/https:}#g" _site/index.html
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v5
